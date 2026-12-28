@@ -44,6 +44,16 @@ export function matchesName(domain: string, name: string | null): boolean {
   return compact.length >= 2 && (label === compact || label === full || domain.replace(/\W/g, '') === full);
 }
 
+/** Looser than matchesName: "getacme.com" or "harborline.com" for "Harborline Logistics". */
+export function resemblesName(domain: string, name: string): boolean {
+  if (matchesName(domain, name)) return true;
+  const label = (parse(domain).domainWithoutSuffix ?? '').replace(/-/g, '');
+  const words = normaliseName(name).split(' ');
+  const compact = words.join('');
+  const startsName = words.some((_, i) => words.slice(0, i + 1).join('') === label);
+  return Math.min(label.length, compact.length) >= 4 && (startsName || label.includes(compact));
+}
+
 const EMAIL = /[a-z0-9._%+-]{1,64}@((?:[a-z0-9-]{1,63}\.){1,8}[a-z]{2,24})/gi;
 const URLS = /\b(?:https?:\/\/|www\.)[^\s<>"'()[\]]{1,500}/gi;
 const BARE = /(?<![@\w.-])(?:[a-z0-9-]{1,63}\.){1,4}[a-z]{2,24}(?![\w-])/gi;

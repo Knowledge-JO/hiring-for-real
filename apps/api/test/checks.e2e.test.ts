@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import type { AddressInfo } from 'node:net';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { INestApplication } from '@nestjs/common';
-import { Test, type TestingModule } from '@nestjs/testing';
+import { Test, type TestingModule, type TestingModuleBuilder } from '@nestjs/testing';
 import { checkStateSchema, type CheckState } from '@hiring/contract';
 import { Redis } from 'ioredis';
 import { CompanyFactsProvider, type LookupResult } from '../src/facts/company-facts-provider.js';
@@ -178,7 +178,7 @@ beforeAll(async () => {
   await admin.flushdb(); // database 15 only, because REDIS_URL names it
   const { AppModule } = await import('../src/app.module.js');
   const { WorkerModule } = await import('../src/worker.module.js');
-  const overrides = (builder: any) =>
+  const overrides = (builder: TestingModuleBuilder) =>
     builder
       .overrideProvider(SafeFetcher).useValue(fetcher)
       .overrideProvider(CompanyFactsProvider).useValue(facts)

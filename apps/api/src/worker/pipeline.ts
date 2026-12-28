@@ -8,7 +8,7 @@ import { boardName, listJobs, parseBoardUrl, sameBoard, type BoardJob, type Boar
 import { MATCH, MAYBE, titleSimilarity } from '../jobs/title-match.js';
 import { JobReader, mustAppear } from '../llm/job-reader.js';
 import { LlmError } from '../llm/llm-client.js';
-import { companyDomain, domainsInText, matchesName, normaliseName, typedAnswer } from '../reading/domains.js';
+import { companyDomain, domainsInText, matchesName, normaliseName, resemblesName, typedAnswer } from '../reading/domains.js';
 import { jobPosting, pageLinks, pageText, type Link, type Posting } from '../reading/page.js';
 import { pickVerdict, type Lookup } from '../verdict/verdict.js';
 
@@ -215,8 +215,12 @@ export class Pipeline {
     const otherDomains: string[] = [];
     const orgDomain = posting?.companyUrl ? companyDomain(posting.companyUrl) : null;
     if (orgDomain) domains.push(orgDomain);
-    if (!fromUrl) domains.push(...domainsInText(input, company));
-    else {
+    if (!fromUrl) {
+      // Another company's site in the post must not vouch for the one it names.
+      for (const domain of domainsInText(input, company)) {
+        (!company || resemblesName(domain, company) ? domains : otherDomains).push(domain);
+      }
+    } else {
       // A fetched page has footers and third parties: trust only domains that carry the company's name.
       for (const domain of [...(pageDomain ? [pageDomain] : []), ...domainsInText(text, company)]) {
         (matchesName(domain, company) ? domains : otherDomains).push(domain);
