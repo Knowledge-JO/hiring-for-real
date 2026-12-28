@@ -1,0 +1,18 @@
+{
+  "jobs": [
+    {
+      "id": 4001,
+      "title": "Platform Engineer",
+      "absolute_url": "https://job-boards.greenhouse.io/plumquistfakeworks/jobs/4001",
+      "company_name": "Plumquist Fakeworks",
+      "location": { "name": "Remote - Europe" }
+    },
+    {
+      "id": 4002,
+      "title": "Customer Success Lead",
+      "absolute_url": "https://job-boards.greenhouse.io/plumquistfakeworks/jobs/4002",
+      "company_name": "Plumquist Fakeworks",
+      "location": { "name": "Lisbon" }
+    }
+  ]
+}
