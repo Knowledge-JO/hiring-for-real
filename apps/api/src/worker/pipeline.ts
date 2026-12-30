@@ -92,6 +92,8 @@ export class Pipeline {
       return { status: 'done', result: this.result(ruling, saved, saved.company) };
     }
 
+    if (!asked && !saved.company) return { status: 'needs_company', saved, company: null };
+
     await progress('finding_company');
     const typed = answer ? typedAnswer(answer.company) : { domain: null, name: null };
     const company = saved.company ?? typed.name;
@@ -260,8 +262,10 @@ export class Pipeline {
   private async findSite(saved: Saved, typed: { domain: string | null; name: string | null }, signal: AbortSignal) {
     const lookups: Lookup[] = saved.modelFailed ? ['failed'] : [];
     const name = saved.company ?? typed.name;
+    // With no company in the post, its links could be anyone's: a job board's, for example.
+    const trusted = saved.company ? saved.domains : saved.domains.filter((d) => name !== null && resemblesName(d, name));
     const candidates = new Set(
-      [typed.domain, ...saved.domains, ...saved.otherDomains.filter((d) => matchesName(d, name))].filter(
+      [typed.domain, ...trusted, ...saved.otherDomains.filter((d) => matchesName(d, name))].filter(
         (d): d is string => d !== null,
       ),
     );

@@ -7,7 +7,8 @@ const IGNORED = new Set(
     'workable.com smartrecruiters.com myworkdayjobs.com workday.com bamboohr.com breezy.hr recruitee.com ' +
     'jobvite.com icims.com wellfound.com angel.co remoteok.com weworkremotely.com dice.com seek.com.au naukri.com ' +
     'reed.co.uk stepstone.de totaljobs.com otta.com welcometothejungle.com hired.com builtin.com simplyhired.com ' +
-    'careerbuilder.com ycombinator.com ' +
+    'careerbuilder.com ycombinator.com jobberman.com myjobmag.com hotnigerianjobs.com ngcareers.com ' +
+    'jobgurus.com.ng brightermonday.co.ke brightermonday.co.ug pnet.co.za careers24.com ' +
     // social networks, messaging, forms
     'facebook.com fb.com twitter.com x.com instagram.com youtube.com youtu.be tiktok.com t.me telegram.org ' +
     'whatsapp.com wa.me discord.com discord.gg reddit.com medium.com github.com google.com forms.gle ' +

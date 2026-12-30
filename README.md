@@ -10,7 +10,7 @@ Paste a job link or the text of a job post. The app checks whether the company e
 
 A small language model only reads the post. Plain code picks the answer, and an error never counts against a company. The pasted text is deleted when the check ends and is never logged.
 
-**Status:** day 1 of the build is done. It runs on a laptop but isn't ready to go online: it has no rate limits yet, and "Likely a fluke" can't appear until company lookup is added. [STATUS.md](STATUS.md) lists what works and what's next.
+**Status:** the code for launch is written, but it hasn't been tested with the real model, real sites or Docker. "Likely a fluke" can't appear until the app can look companies up by name. [STATUS.md](STATUS.md) lists what works and what's next.
 
 ## Run it
 
@@ -46,6 +46,8 @@ You need Node 22.19 or later (22.x), pnpm 10, Docker and [Ollama](https://ollama
    ```
 
    To run without Ollama, set `LLM_PROVIDER=fake`.
+
+   Each person gets 5 checks an hour. To test more, add `CHECKS_PER_HOUR=100`.
 
 5. Start the web app, API and worker:
 
@@ -115,6 +117,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 | `apps/web` | Next.js pages |
 | `apps/api` | NestJS API (`main.ts`) and worker (`worker.ts`) |
 | `packages/contract` | Types and Zod schemas shared by both |
+| `infra` | Docker Compose and Caddy setup for the server |
 | `fixtures` | Made-up job posts and job board replies for tests |
 
 [SPEC.md](SPEC.md) has the full design.
