@@ -55,6 +55,51 @@ You need Node 22.19 or later (22.x), pnpm 10, Docker and [Ollama](https://ollama
 
 Open http://localhost:3000. If something is wrong, http://localhost:3001/health shows whether Redis and the model are reachable.
 
+## Deploy
+
+The API and worker run on one server with Docker Compose. The web app runs on Vercel.
+
+First, give `API_DOMAIN` a DNS A record pointing at the server. Don't add an AAAA (IPv6) record: Docker would hide IPv6 visitors' addresses, so they would all share one hourly limit.
+
+Server steps, in order. Run them from the repo root.
+
+1. Copy the settings file and fill it in:
+
+   ```bash
+   cp infra/.env.example infra/.env
+   ```
+
+   Set `API_DOMAIN`, `WEB_ORIGIN` and `LLM_MODEL`. Leave the other values empty unless you use them.
+
+2. Start everything:
+
+   ```bash
+   docker compose -f infra/compose.yaml up -d --build
+   ```
+
+3. Download the model. This can take a while:
+
+   ```bash
+   docker compose -f infra/compose.yaml exec ollama ollama pull qwen3.5:2b-q4_K_M
+   ```
+
+Vercel project settings:
+
+- Root directory: `apps/web`
+- `NEXT_PUBLIC_API_URL`: `https://` followed by your `API_DOMAIN`
+- `NEXT_PUBLIC_APP_NAME`: `Hiring For Real`
+
+Check from another computer, not the server, that Redis and Ollama are closed:
+
+```bash
+nc -vz YOUR_SERVER_IP 6379
+nc -vz YOUR_SERVER_IP 11434
+```
+
+Both should fail. Port 443 should connect.
+
+The median check time on the server has not been measured yet.
+
 ## Check the code
 
 The end-to-end test needs Redis, and clears its database 15.
