@@ -3,6 +3,7 @@ import { ConflictException, Injectable, NotFoundException } from '@nestjs/common
 import type { AnswerCompany, CheckState } from '@hiring/contract';
 import { CheckQueue } from './check-queue.js';
 import { CheckStore, type CheckRecord } from './check-store.js';
+import { Limits } from './limits.js';
 
 const GRACE_MS = 5_000;
 const STUCK_MS = 180_000; // the worker gives up at 150s, so past this it is gone
@@ -12,9 +13,14 @@ export class ChecksService {
   constructor(
     private readonly store: CheckStore,
     private readonly queue: CheckQueue,
+    private readonly limits: Limits,
   ) {}
 
-  async create(input: string): Promise<string> {
+  create(input: string, ip: string): Promise<string> {
+    return this.limits.admit(ip, () => this.enqueue(input));
+  }
+
+  private async enqueue(input: string): Promise<string> {
     const id = randomUUID();
     await this.store.create(id, input);
     try {
@@ -49,7 +55,12 @@ export class ChecksService {
     return { ...record.state, queuePosition: await this.queue.position(record.jobId) };
   }
 
-  async answer(id: string, answer: AnswerCompany): Promise<void> {
+  answer(id: string, answer: AnswerCompany): Promise<void> {
+    // An answer rejoins the queue, so it needs room too. It does not count against the hour.
+    return this.limits.withRoom(() => this.requeue(id, answer));
+  }
+
+  private async requeue(id: string, answer: AnswerCompany): Promise<void> {
     const record = await this.read(id);
     if (record.state.status !== 'needs_company' || !(await this.store.claimAnswer(id))) {
       throw new ConflictException('This check is not waiting for a company.');

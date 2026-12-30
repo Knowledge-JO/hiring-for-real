@@ -1,15 +1,16 @@
 import { Injectable } from '@nestjs/common';
 import type { AnswerCompany, CheckResult, CheckStatus } from '@hiring/contract';
 import { CompanyFactsProvider, type CompanyFacts, type LookupResult } from '../facts/company-facts-provider.js';
+import { WebsiteAge } from '../facts/website-age.js';
 import { abortable } from '../fetch/net-safe-fetcher.js';
-import { robotsAllows } from '../fetch/robots.js';
 import { FetchError, SafeFetcher, type FetchResult } from '../fetch/safe-fetcher.js';
 import { boardName, listJobs, parseBoardUrl, sameBoard, type BoardJob, type BoardRef } from '../jobs/boards.js';
+import { scanCareers } from '../jobs/careers.js';
 import { MATCH, MAYBE, titleSimilarity } from '../jobs/title-match.js';
 import { JobReader, mustAppear } from '../llm/job-reader.js';
 import { LlmError } from '../llm/llm-client.js';
 import { companyDomain, domainsInText, matchesName, normaliseName, resemblesName, typedAnswer } from '../reading/domains.js';
-import { jobPosting, pageLinks, pageText, type Link, type Posting } from '../reading/page.js';
+import { jobPosting, pageText, type Posting } from '../reading/page.js';
 import { pickVerdict, type Lookup } from '../verdict/verdict.js';
 
 /** What is kept from the post once its text is gone. */
@@ -53,9 +54,9 @@ interface Site {
 
 const ONLY_URL = /^(?:https?:\/\/|www\.)\S+$/i;
 const LOGIN_PATH = /\/(?:login|signin|sign-in|sign_in|authwall|checkpoint|uas)(?:\/|$)/i;
-const CAREERS = /career|jobs?\b|join|hiring|vacanc|openings|positions|work[-_ ]?(?:with|at|for)/i;
 const MIN_TEXT = 200;
 const MAX_BOARDS = 3;
+const FACTS_TIMEOUT_MS = 6_000;
 
 const ok = (page: FetchResult) => page.status >= 200 && page.status < 300;
 
@@ -65,6 +66,7 @@ export class Pipeline {
     private readonly fetcher: SafeFetcher,
     private readonly facts: CompanyFactsProvider,
     private readonly reader: JobReader,
+    private readonly websiteAge: WebsiteAge,
   ) {}
 
   async run({ input, saved, answer, signal, progress }: Run): Promise<Outcome> {
@@ -113,14 +115,17 @@ export class Pipeline {
     const jobs = await this.matchJob(site, saved, signal);
 
     await progress('fetching_facts');
-    const lookup = await this.lookup(() => this.facts.byDomain(site.domain), signal);
+    const [lookup, age] = await Promise.all([
+      this.lookup(() => this.facts.byDomain(site.domain), signal),
+      this.age(site.domain, signal),
+    ]);
     const found: CompanyFacts | null = lookup.status === 'found' ? lookup.facts : null;
 
     const ruling = pickVerdict({
       skipped: false,
       hasWebsite: true,
       lookups,
-      domainAgeDays: null, // the registration date lookup is not built yet
+      domainAgeDays: age?.domainAgeDays ?? null,
       jobOnLinkedBoard: jobs.match !== null,
       jobOnUnlinkedBoard: jobs.onUnlinkedBoard,
       jobListRead: jobs.listRead,
@@ -132,7 +137,7 @@ export class Pipeline {
       founded: found?.founded ?? null,
       employees: found?.employees ?? null,
       headOffice: found?.headOffice ?? null,
-      websiteSince: null,
+      websiteSince: age?.websiteSince ?? null,
       openJobs: jobs.openJobs,
     };
     return { status: 'done', result };
@@ -306,8 +311,10 @@ export class Pipeline {
   // Step 4: the job.
 
   private async matchJob(site: Site, saved: Saved, signal: AbortSignal): Promise<JobSearch> {
-    const { boards, siteRead } = await this.linkedBoards(site, signal);
-    let allRead = boards.length > 0;
+    const scan = await scanCareers(this.fetcher, site.home, site.domain, signal);
+    const siteRead = scan.pagesRead;
+    const boards = scan.boards.slice(0, MAX_BOARDS);
+    let allRead = boards.length > 0 && boards.length === scan.boards.length;
     let unsure = false;
     let openJobs = 0;
     let match: BoardJob | null = null;
@@ -320,6 +327,12 @@ export class Pipeline {
       openJobs += jobs.length;
       if (match) continue;
       const found = await this.find(jobs, board, saved, signal);
+      if (found === 'unknown') unsure = true;
+      else match = found;
+    }
+    // No supported board: the jobs written on the careers pages themselves.
+    if (!boards.length) {
+      const found = await this.find(scan.jobs, null, saved, signal);
       if (found === 'unknown') unsure = true;
       else match = found;
     }
@@ -336,18 +349,18 @@ export class Pipeline {
     return {
       match,
       onUnlinkedBoard,
-      listRead: allRead && !unsure && saved.title !== null,
+      listRead: (boards.length ? allRead : scan.listRead) && !unsure && saved.title !== null,
       openJobs: allRead ? openJobs : null,
     };
   }
 
   private async find(
     jobs: BoardJob[],
-    board: BoardRef,
+    board: BoardRef | null,
     saved: Saved,
     signal: AbortSignal,
   ): Promise<BoardJob | null | 'unknown'> {
-    if (saved.fromUrl && saved.board?.jobId && sameBoard(board, saved.board)) {
+    if (board && saved.fromUrl && saved.board?.jobId && sameBoard(board, saved.board)) {
       const byId = jobs.find((job) => job.id === saved.board?.jobId);
       if (byId) return byId;
     }
@@ -370,36 +383,6 @@ export class Pipeline {
     }
   }
 
-  /** Boards the company's site links to: the homepage plus one careers page on the same domain. */
-  private async linkedBoards(site: Site, signal: AbortSignal): Promise<{ boards: BoardRef[]; siteRead: boolean }> {
-    const home = site.home;
-    if (!home) return { boards: [], siteRead: false };
-    const redirected = parseBoardUrl(home.url);
-    if (!redirected && !ok(home)) return { boards: [], siteRead: false };
-
-    const links = pageLinks(home.body, home.url);
-    const boards = redirected ? [redirected, ...links.boards] : links.boards;
-    let siteRead = true;
-    const careers = careersLink(links.anchors, companyDomain(home.url) ?? site.domain, home.url);
-    if (careers) {
-      const page = (await this.robotsAllow(careers, signal)) ? await this.quietFetch(careers, signal) : null;
-      const board = page ? parseBoardUrl(page.url) : null;
-      if (board) boards.push(board);
-      if (page && ok(page)) boards.push(...pageLinks(page.body, page.url).boards);
-      else if (!board) siteRead = false;
-    }
-    const unique = boards.filter((b, i) => boards.findIndex((other) => sameBoard(b, other)) === i);
-    return { boards: unique.slice(0, MAX_BOARDS), siteRead };
-  }
-
-  private async robotsAllow(target: string, signal: AbortSignal): Promise<boolean> {
-    const url = new URL(target);
-    const robots = await this.quietFetch(`${url.origin}/robots.txt`, signal);
-    if (!robots) return false;
-    if (ok(robots)) return robotsAllows(robots.body, url.pathname + url.search);
-    return robots.status >= 400 && robots.status < 500;
-  }
-
   private async quietFetch(url: string, signal: AbortSignal): Promise<FetchResult | null> {
     try {
       return await this.fetcher.fetch(url, { signal });
@@ -420,10 +403,20 @@ export class Pipeline {
 
   private async lookup(call: () => Promise<LookupResult>, signal: AbortSignal): Promise<LookupResult> {
     try {
-      return await abortable(call(), signal);
+      return await abortable(call(), AbortSignal.any([signal, AbortSignal.timeout(FACTS_TIMEOUT_MS)]));
     } catch {
       signal.throwIfAborted();
       return { status: 'error' };
+    }
+  }
+
+  private async age(domain: string, signal: AbortSignal) {
+    const own = AbortSignal.any([signal, AbortSignal.timeout(FACTS_TIMEOUT_MS)]);
+    try {
+      return await abortable(this.websiteAge.lookup(domain, own), own);
+    } catch {
+      signal.throwIfAborted();
+      return null;
     }
   }
 }
@@ -436,18 +429,4 @@ function merge(first: Posting | null, second: Posting | null): Posting | null {
     location: first.location ?? second.location,
     companyUrl: first.companyUrl ?? second.companyUrl,
   };
-}
-
-function careersLink(anchors: Link[], domain: string, home: string): string | null {
-  const candidates = anchors.filter((a) => {
-    const url = new URL(a.url);
-    return (
-      /^https?:$/.test(url.protocol) &&
-      companyDomain(a.url) === domain &&
-      url.href.split('#')[0] !== home &&
-      CAREERS.test(`${url.hostname.split('.')[0]} ${url.pathname} ${a.label}`)
-    );
-  });
-  const best = candidates.find((a) => /career|jobs/i.test(a.url)) ?? candidates[0];
-  return best?.url ?? null;
 }

@@ -22,6 +22,10 @@ export class CheckQueue implements OnApplicationShutdown {
     await this.queue.add('check', { id }, { jobId, attempts: 1, removeOnComplete: true, removeOnFail: { age: 3600 } });
   }
 
+  waiting(): Promise<number> {
+    return this.queue.getWaitingCount();
+  }
+
   /** 1 is next in line. */
   async position(jobId: string): Promise<number | null> {
     const index = (await this.queue.getWaiting()).findIndex((job) => job?.id === jobId);

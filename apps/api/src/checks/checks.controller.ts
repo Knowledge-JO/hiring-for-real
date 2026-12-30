@@ -5,6 +5,7 @@ import {
   Delete,
   Get,
   HttpCode,
+  Ip,
   Param,
   ParseUUIDPipe,
   Post,
@@ -40,10 +41,10 @@ export class ChecksController implements BeforeApplicationShutdown {
 
   @Post()
   @HttpCode(202)
-  async create(@Body() body: unknown): Promise<CreateCheckResponse> {
+  async create(@Body() body: unknown, @Ip() ip: string): Promise<CreateCheckResponse> {
     const parsed = createCheckSchema.safeParse(body);
     if (!parsed.success) throw new BadRequestException('input must be 10 to 20,000 characters');
-    return { id: await this.checks.create(parsed.data.input) };
+    return { id: await this.checks.create(parsed.data.input, ip) };
   }
 
   @Get(':id')

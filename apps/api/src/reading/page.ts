@@ -11,22 +11,28 @@ export interface Posting {
 const str = (value: unknown): string | null =>
   typeof value === 'string' && value.trim() ? value.trim().slice(0, 300) : null;
 
-function findJobPosting(node: unknown, depth = 0): Record<string, unknown> | null {
-  if (!node || typeof node !== 'object' || depth > 5) return null;
+function findJobPostings(node: unknown, depth = 0, found: Record<string, unknown>[] = []): Record<string, unknown>[] {
+  if (!node || typeof node !== 'object' || depth > 5) return found;
   if (!Array.isArray(node)) {
     const type = (node as Record<string, unknown>)['@type'];
-    if ([type].flat().includes('JobPosting')) return node as Record<string, unknown>;
+    if ([type].flat().includes('JobPosting')) {
+      found.push(node as Record<string, unknown>);
+      return found;
+    }
   }
-  for (const child of Object.values(node)) {
-    const found = findJobPosting(child, depth + 1);
-    if (found) return found;
-  }
-  return null;
+  for (const child of Object.values(node)) findJobPostings(child, depth + 1, found);
+  return found;
 }
 
-/** `JobPosting` JSON-LD, if the page has one. */
-export function jobPosting(html: string): Posting | null {
+export interface ListedPosting extends Posting {
+  url: string | null;
+  validThrough: string | null;
+}
+
+/** Every `JobPosting` in the page's JSON-LD. */
+export function jobPostings(html: string): ListedPosting[] {
   const $ = load(html);
+  const jobs: ListedPosting[] = [];
   for (const script of $('script[type="application/ld+json"]').toArray()) {
     let data: unknown;
     try {
@@ -34,18 +40,28 @@ export function jobPosting(html: string): Posting | null {
     } catch {
       continue;
     }
-    const job = findJobPosting(data);
-    if (!job) continue;
-    const org = job['hiringOrganization'] as Record<string, unknown> | string | undefined;
-    const place = [job['jobLocation']].flat()[0] as { address?: Record<string, unknown> } | undefined;
-    return {
-      title: str(job['title']),
-      company: typeof org === 'string' ? str(org) : str(org?.['name']),
-      location: str(place?.address?.['addressLocality']),
-      companyUrl: typeof org === 'object' ? (str(org['sameAs']) ?? str(org['url'])) : null,
-    };
+    for (const job of findJobPostings(data)) {
+      const org = job['hiringOrganization'] as Record<string, unknown> | string | undefined;
+      const place = [job['jobLocation']].flat()[0] as { address?: Record<string, unknown> } | undefined;
+      jobs.push({
+        title: str(job['title']),
+        company: typeof org === 'string' ? str(org) : str(org?.['name']),
+        location: str(place?.address?.['addressLocality']),
+        companyUrl: typeof org === 'object' ? (str(org['sameAs']) ?? str(org['url'])) : null,
+        url: str(job['url']),
+        validThrough: str(job['validThrough']),
+      });
+    }
   }
-  return null;
+  return jobs;
+}
+
+/** The first `JobPosting`, if the page has one. */
+export function jobPosting(html: string): Posting | null {
+  const [job] = jobPostings(html);
+  if (!job) return null;
+  const { title, company, location, companyUrl } = job;
+  return { title, company, location, companyUrl };
 }
 
 export function pageText(html: string): { text: string; hasPasswordField: boolean } {
