@@ -10,7 +10,7 @@ Paste a job link or the text of a job post. The app checks whether the company e
 
 A small language model only reads the post. Plain code picks the answer, and an error never counts against a company. The pasted text is deleted when the check ends and is never logged.
 
-**Status:** day 1 of the build is done. It runs on a laptop but isn't ready to go online: it has no rate limits yet, and "Likely a fluke" can't appear until company lookup is added. [STATUS.md](STATUS.md) lists what works and what's next.
+**Status:** the code for launch is written, but it hasn't been tested with the real model, real sites or Docker. "Likely a fluke" needs company name search, which is off until you add a key. [STATUS.md](STATUS.md) lists what works and what's next.
 
 ## Run it
 
@@ -47,6 +47,15 @@ You need Node 22.19 or later (22.x), pnpm 10, Docker and [Ollama](https://ollama
 
    To run without Ollama, set `LLM_PROVIDER=fake`.
 
+   To search for companies by name, get a [Brave Search API](https://brave.com/search/api/) key and add these two lines. Without them, "Likely a fluke" never appears.
+
+   ```
+   NAME_SEARCH=brave
+   BRAVE_API_KEY=your key
+   ```
+
+   Each person gets 5 checks an hour. To test more, add `CHECKS_PER_HOUR=100`.
+
 5. Start the web app, API and worker:
 
    ```bash
@@ -54,6 +63,51 @@ You need Node 22.19 or later (22.x), pnpm 10, Docker and [Ollama](https://ollama
    ```
 
 Open http://localhost:3000. If something is wrong, http://localhost:3001/health shows whether Redis and the model are reachable.
+
+## Deploy
+
+The API and worker run on one server with Docker Compose. The web app runs on Vercel.
+
+First, give `API_DOMAIN` a DNS A record pointing at the server. Don't add an AAAA (IPv6) record: Docker would hide IPv6 visitors' addresses, so they would all share one hourly limit.
+
+Server steps, in order. Run them from the repo root.
+
+1. Copy the settings file and fill it in:
+
+   ```bash
+   cp infra/.env.example infra/.env
+   ```
+
+   Set `API_DOMAIN`, `WEB_ORIGIN` and `LLM_MODEL`. For company name search, set `NAME_SEARCH=brave` and `BRAVE_API_KEY`. Leave the other values empty unless you use them.
+
+2. Start everything:
+
+   ```bash
+   docker compose -f infra/compose.yaml up -d --build
+   ```
+
+3. Download the model. This can take a while:
+
+   ```bash
+   docker compose -f infra/compose.yaml exec ollama ollama pull qwen3.5:2b-q4_K_M
+   ```
+
+Vercel project settings:
+
+- Root directory: `apps/web`
+- `NEXT_PUBLIC_API_URL`: `https://` followed by your `API_DOMAIN`
+- `NEXT_PUBLIC_APP_NAME`: `Hiring For Real`
+
+Check from another computer, not the server, that Redis and Ollama are closed:
+
+```bash
+nc -vz YOUR_SERVER_IP 6379
+nc -vz YOUR_SERVER_IP 11434
+```
+
+Both should fail. Port 443 should connect.
+
+The median check time on the server has not been measured yet.
 
 ## Check the code
 
@@ -70,6 +124,7 @@ pnpm lint && pnpm typecheck && pnpm test && pnpm build
 | `apps/web` | Next.js pages |
 | `apps/api` | NestJS API (`main.ts`) and worker (`worker.ts`) |
 | `packages/contract` | Types and Zod schemas shared by both |
+| `infra` | Docker Compose and Caddy setup for the server |
 | `fixtures` | Made-up job posts and job board replies for tests |
 
 [SPEC.md](SPEC.md) has the full design.

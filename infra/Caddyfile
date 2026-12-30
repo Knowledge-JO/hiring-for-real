@@ -1,0 +1,13 @@
+# HTTPS for the API. Caddy gets the certificate for API_DOMAIN by itself.
+# Only ports 80 and 443 are published, and only Caddy is on the edge network.
+{$API_DOMAIN} {
+	# No access log. Request bodies (pasted job posts) are never written anywhere.
+
+	reverse_proxy api:3001 {
+		# Always send the real connecting address, so a visitor cannot fake an IP.
+		header_up X-Forwarded-For {remote_host}
+
+		# Send server-sent events straight through, without buffering.
+		flush_interval -1
+	}
+}
