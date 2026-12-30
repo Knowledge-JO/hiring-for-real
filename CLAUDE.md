@@ -14,6 +14,7 @@ The full spec is in SPEC.md. Read only the sections your task needs.
 | `apps/api` (not `test`) | `api` |
 | `apps/web` | `web` |
 | `fixtures`, `apps/api/test` | `checks` |
+| `infra`, `README.md` | `launch` |
 
 Edit only what you own. Only the main session installs packages, commits, changes the contract and starts agents.
 
