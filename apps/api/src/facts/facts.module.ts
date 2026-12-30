@@ -5,7 +5,10 @@ import { FetchModule } from '../fetch/fetch.module.js';
 import { SafeFetcher } from '../fetch/safe-fetcher.js';
 import { REDIS } from '../redis/redis.module.js';
 import { AbstractProvider } from './abstract.provider.js';
+import { BraveSource } from './brave.source.js';
 import { CompanyFactsProvider } from './company-facts-provider.js';
+import { GleifSource } from './gleif.source.js';
+import { NameSearch } from './name-search.js';
 import { NullProvider } from './null.provider.js';
 
 @Module({
@@ -21,7 +24,20 @@ import { NullProvider } from './null.provider.js';
         throw new Error(`Unknown FACTS_PROVIDER: ${name}`);
       },
     },
+    {
+      provide: NameSearch,
+      inject: [ConfigService, SafeFetcher],
+      useFactory: (config: ConfigService, fetcher: SafeFetcher): NameSearch => {
+        const name = config.get<string>('NAME_SEARCH') || 'null';
+        if (name === 'null') return new NameSearch();
+        if (name !== 'brave') throw new Error(`Unknown NAME_SEARCH: ${name}`);
+        const key = config.get<string>('BRAVE_API_KEY')?.trim();
+        if (!key) throw new Error('NAME_SEARCH=brave needs BRAVE_API_KEY');
+        // The register alone misses small companies, so it only runs beside web search.
+        return new NameSearch([new BraveSource(key), new GleifSource(fetcher)]);
+      },
+    },
   ],
-  exports: [CompanyFactsProvider],
+  exports: [CompanyFactsProvider, NameSearch],
 })
 export class FactsModule {}

@@ -31,6 +31,8 @@ x-api-build: &api-build
     LLM_MODEL: ${LLM_MODEL:-qwen3.5:2b-q4_K_M}
     FACTS_PROVIDER: "${FACTS_PROVIDER:-null}"
     ABSTRACT_API_KEY: ${ABSTRACT_API_KEY:-}
+    NAME_SEARCH: "${NAME_SEARCH:-null}"
+    BRAVE_API_KEY: ${BRAVE_API_KEY:-}
     TRUSTED_PROXY: 172.30.10.10
   depends_on:
     redis:

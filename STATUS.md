@@ -7,15 +7,16 @@ All the code planned for day 2 is written, except the optional OpenAI client. Yo
 - Careers page scan for companies that don't use those three boards.
 - Website age, from public domain records (RDAP).
 - Company facts from Abstract API, off by default.
+- Company search by name, with Brave Search and the GLEIF company register. Off until `NAME_SEARCH=brave` and a key are set.
 - Limits: 5 checks an hour per person and 30 waiting.
 - Docker Compose, Caddy and deploy steps.
 
 ## Not tested
-- A running Ollama, real job boards, real company websites, RDAP and Abstract API.
+- A running Ollama, real job boards, real company websites, RDAP, Abstract API, Brave Search and GLEIF. Their replies are checked only against made-up examples.
 - Docker: the Compose file passes its syntax check, but the image has never been built and Caddy has never run.
 
 ## Broken or limited
-- `fluke` can't happen outside tests. Rule 3 needs two finished lookups, and neither facts provider can search by name.
+- `fluke` appears only with company name search on. Without it, a made-up company gets `unsure`.
 - The careers scan is strict, to avoid a false `real`. Unusual job titles, pages built in the browser and other hiring tools give `COULD_NOT_READ_JOBS`.
 - A careers category page named like a job, such as "Software Engineer", could still match a job of that name.
 - Job lists over the 2 MB fetch limit count as unreadable.
@@ -25,7 +26,7 @@ All the code planned for day 2 is written, except the optional OpenAI client. Yo
 ## Next
 1. You: check one real Greenhouse, Lever or Ashby link on your laptop.
 2. You: collect 20 real posts in `fixtures/real` with the expected answers, without personal details. Run them, then fix the wrong answers.
-3. You: decide whether to add a company lookup by name, so `fluke` can appear.
+3. You: get a Brave Search API key, check its price and terms, and turn on `NAME_SEARCH`. Then try one made-up company and a few small real ones.
 4. You: before setting `FACTS_PROVIDER=abstract`, check that Abstract's terms allow keeping results for 30 days. The free tier is 100 requests, 1 a second.
 5. You: deploy with the steps in README.md, test on a phone, and add the median check time to README.md.
 
@@ -49,4 +50,6 @@ NEXT_PUBLIC_FAKE_API=1 pnpm --filter @hiring/web exec next dev
 - An answer to "Which company is this?" needs room in the queue, but doesn't count towards the hourly limit.
 - IPv6 visitors are counted by /64 network. The server should have no IPv6 DNS record (see README.md).
 - Redis on the server saves nothing to disk, so pasted text never reaches it. A Redis restart loses checks in progress.
+- `fluke` needs both Brave and GLEIF to finish and find nothing like the name. A mention, a likely typo or an error gives `unsure`. GLEIF never runs alone, because it misses most small companies.
+- Brave and GLEIF receive the company name, never the post. Their replies are not stored, only whether each search found something.
 - The OpenAI client was left out. It is first on the spec's cut list.

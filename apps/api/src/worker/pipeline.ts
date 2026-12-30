@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import type { AnswerCompany, CheckResult, CheckStatus } from '@hiring/contract';
 import { CompanyFactsProvider, type CompanyFacts, type LookupResult } from '../facts/company-facts-provider.js';
+import { NameSearch } from '../facts/name-search.js';
 import { WebsiteAge } from '../facts/website-age.js';
 import { abortable } from '../fetch/net-safe-fetcher.js';
 import { FetchError, SafeFetcher, type FetchResult } from '../fetch/safe-fetcher.js';
@@ -25,6 +26,8 @@ export interface Saved {
   /** Domains seen on a fetched page that count only if a typed name matches. */
   otherDomains: string[];
   modelFailed: boolean;
+  /** How each name search ended, by normalised name, so none runs twice. */
+  searched?: Record<string, Lookup[]>;
 }
 
 export type Outcome =
@@ -67,6 +70,7 @@ export class Pipeline {
     private readonly facts: CompanyFactsProvider,
     private readonly reader: JobReader,
     private readonly websiteAge: WebsiteAge,
+    private readonly nameSearch: NameSearch,
   ) {}
 
   async run({ input, saved, answer, signal, progress }: Run): Promise<Outcome> {
@@ -278,18 +282,32 @@ export class Pipeline {
     const names = new Map(
       [saved.company, typed.name].filter((n): n is string => !!n).map((n) => [normaliseName(n), n]),
     );
-    for (const each of names.values()) {
+    for (const [key, each] of names) {
+      const done = saved.searched && Object.hasOwn(saved.searched, key) ? saved.searched[key] : undefined;
+      if (done) {
+        lookups.push(...done);
+        continue;
+      }
       const byName = this.facts.byName?.bind(this.facts);
-      if (!byName) {
+      const searches = [
+        ...(byName ? [() => byName(each)] : []),
+        ...this.nameSearch.sources.map((source) => (own: AbortSignal) => source.byName(each, own)),
+      ];
+      if (!searches.length) {
         lookups.push('failed');
         continue;
       }
-      const reply = await this.lookup(() => byName(each), signal);
-      if (reply.status === 'found' && reply.facts.domain) {
-        const visit = await this.visit(reply.facts.domain, signal);
-        if (typeof visit !== 'string') return { site: visit, lookups };
+      const replies = await Promise.all(searches.map((search) => this.lookup(search, signal)));
+      const outcomes: Lookup[] = [];
+      for (const reply of replies) {
+        if (reply.status === 'found' && reply.facts.domain) {
+          const visit = await this.visit(reply.facts.domain, signal);
+          if (typeof visit !== 'string') return { site: visit, lookups };
+        }
+        outcomes.push(reply.status === 'error' ? 'failed' : reply.status);
       }
-      lookups.push(reply.status === 'error' ? 'failed' : reply.status);
+      saved.searched = { ...saved.searched, [key]: outcomes };
+      lookups.push(...outcomes);
     }
     return { site: null, lookups };
   }
@@ -405,9 +423,13 @@ export class Pipeline {
     }
   }
 
-  private async lookup(call: () => Promise<LookupResult>, signal: AbortSignal): Promise<LookupResult> {
+  private async lookup(
+    call: (own: AbortSignal) => Promise<LookupResult>,
+    signal: AbortSignal,
+  ): Promise<LookupResult> {
+    const own = AbortSignal.any([signal, AbortSignal.timeout(FACTS_TIMEOUT_MS)]);
     try {
-      return await abortable(call(), AbortSignal.any([signal, AbortSignal.timeout(FACTS_TIMEOUT_MS)]));
+      return await abortable(call(own), own);
     } catch {
       signal.throwIfAborted();
       return { status: 'error' };

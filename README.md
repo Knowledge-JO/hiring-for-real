@@ -10,7 +10,7 @@ Paste a job link or the text of a job post. The app checks whether the company e
 
 A small language model only reads the post. Plain code picks the answer, and an error never counts against a company. The pasted text is deleted when the check ends and is never logged.
 
-**Status:** the code for launch is written, but it hasn't been tested with the real model, real sites or Docker. "Likely a fluke" can't appear until the app can look companies up by name. [STATUS.md](STATUS.md) lists what works and what's next.
+**Status:** the code for launch is written, but it hasn't been tested with the real model, real sites or Docker. "Likely a fluke" needs company name search, which is off until you add a key. [STATUS.md](STATUS.md) lists what works and what's next.
 
 ## Run it
 
@@ -47,6 +47,13 @@ You need Node 22.19 or later (22.x), pnpm 10, Docker and [Ollama](https://ollama
 
    To run without Ollama, set `LLM_PROVIDER=fake`.
 
+   To search for companies by name, get a [Brave Search API](https://brave.com/search/api/) key and add these two lines. Without them, "Likely a fluke" never appears.
+
+   ```
+   NAME_SEARCH=brave
+   BRAVE_API_KEY=your key
+   ```
+
    Each person gets 5 checks an hour. To test more, add `CHECKS_PER_HOUR=100`.
 
 5. Start the web app, API and worker:
@@ -71,7 +78,7 @@ Server steps, in order. Run them from the repo root.
    cp infra/.env.example infra/.env
    ```
 
-   Set `API_DOMAIN`, `WEB_ORIGIN` and `LLM_MODEL`. Leave the other values empty unless you use them.
+   Set `API_DOMAIN`, `WEB_ORIGIN` and `LLM_MODEL`. For company name search, set `NAME_SEARCH=brave` and `BRAVE_API_KEY`. Leave the other values empty unless you use them.
 
 2. Start everything:
 
